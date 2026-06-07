@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import ControlPanel from './components/ControlPanel';
 import PreviewCanvas from './components/PreviewCanvas';
+import CrossSectionView from './components/CrossSectionView';
 import { generateComposition } from './spiral';
 import { buildFilamentMesh } from './mesh';
 import { buildThreeMF, downloadBlob } from './threemf';
@@ -39,11 +40,11 @@ const initialConfig: CompositionConfig = {
     },
   ],
   scatter: {
-    enabled: false,
-    density: 5,
-    shapes: ['circle'],
+    enabled: true,
+    density: 12,
+    shapes: ['circle', 'triangle'],
     sizeMm: 0.15,
-    colors: ['#ffffff'],
+    colors: ['#ffffff', '#f4a261'],
   },
 };
 
@@ -51,8 +52,13 @@ export default function App() {
   const [config, setConfig] = useState<CompositionConfig>(initialConfig);
   const [scale, setScale] = useState(15);
   const [exporting, setExporting] = useState(false);
+  const [sliceAtMm, setSliceAtMm] = useState(0);
 
   const result = useMemo(() => generateComposition(config), [config]);
+  const totalLength = result.centerline.length
+    ? result.centerline[result.centerline.length - 1].s
+    : 0;
+  const clampedSlice = Math.min(sliceAtMm, totalLength);
 
   const handleExport = async () => {
     setExporting(true);
@@ -93,6 +99,28 @@ export default function App() {
             </button>
           </div>
           <PreviewCanvas result={result} scale={scale} />
+
+          <div className="cross-section-block">
+            <div>
+              <h3>横截面预览（端面视角）</h3>
+              <p style={{ fontSize: 12, opacity: 0.7 }}>
+                直观查看绞合纤维的排布与内部杂点，拖动滑块沿耗材长度扫描
+              </p>
+              <label>
+                截面位置：{clampedSlice.toFixed(1)} / {totalLength.toFixed(1)} mm
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(totalLength, 0.01)}
+                  step={0.1}
+                  value={clampedSlice}
+                  onChange={(e) => setSliceAtMm(Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+              </label>
+            </div>
+            <CrossSectionView result={result} sliceAtMm={clampedSlice} toleranceMm={1.5} />
+          </div>
 
           {result.warnings.length > 0 && (
             <div className="collision-warning">

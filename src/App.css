@@ -76,3 +76,23 @@ button {
   color: #6fcf97;
   font-size: 13px;
 }
+
+.cross-section-block {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #333;
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+
+.cross-section-block > div:first-child {
+  flex: 1 1 240px;
+}
+
+.cross-section-block h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
