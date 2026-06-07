@@ -9,7 +9,7 @@ const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
 
 const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rel0" Target="/3D/3dmodel.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+  <Relationship Id="rel0" Target="3D/3dmodel.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 </Relationships>`;
 
 function escapeXml(s: string): string {
@@ -38,13 +38,13 @@ export function buildThreeMF(mesh: SolidMesh, objectName: string): Promise<Blob>
 
   const trianglesXml = mesh.triangles
     .map((t) => {
-      const pid = colorIndex.get(t.colorHex) ?? 0;
-      return `        <triangle v1="${t.v[0]}" v2="${t.v[1]}" v3="${t.v[2]}" pid="1" p1="${pid}" p2="${pid}" p3="${pid}"/>`;
+      const materialIndex = colorIndex.get(t.colorHex) ?? 0;
+      return `        <triangle v1="${t.v[0]}" v2="${t.v[1]}" v3="${t.v[2]}" pid="1" p1="${materialIndex}" p2="${materialIndex}" p3="${materialIndex}"/>`;
     })
     .join('\n');
 
   const model = `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<model version="2" unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/06">
   <resources>
     <basematerials id="1">
 ${materialsXml}
