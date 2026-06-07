@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import ControlPanel from './components/ControlPanel';
 import PreviewCanvas from './components/PreviewCanvas';
 import { generateComposition } from './spiral';
+import { buildFilamentMesh } from './mesh';
+import { buildThreeMF, downloadBlob } from './threemf';
 import type { CompositionConfig } from './types';
 import './App.css';
 
@@ -11,41 +13,70 @@ const initialConfig: CompositionConfig = {
     b: 0.6,
     totalTurns: 8,
     layerHeightMm: 0.1,
-    filamentDiameterMm: 1.75,
   },
-  strands: [
+  filament: {
+    diameterMm: 1.75,
+    twist: { enabled: true, freqPerMm: 0.05 },
+  },
+  fibers: [
     {
-      id: 'strand-initial',
-      label: '耗材 1',
+      id: 'fiber-initial-1',
+      label: '颜色 1',
       colorStops: [
         { color: '#e63946', lengthMm: 5 },
         { color: '#264653', lengthMm: 5 },
       ],
       comboMode: 'alternate',
-      twist: { enabled: false, freqPerMm: 0.05, amplitudeMm: 1 },
-      scatter: { enabled: false, density: 5, shapes: ['circle'], sizeMm: 0.6 },
+    },
+    {
+      id: 'fiber-initial-2',
+      label: '颜色 2',
+      colorStops: [
+        { color: '#f4a261', lengthMm: 5 },
+        { color: '#a8dadc', lengthMm: 5 },
+      ],
+      comboMode: 'alternate',
     },
   ],
+  scatter: {
+    enabled: false,
+    density: 5,
+    shapes: ['circle'],
+    sizeMm: 0.15,
+    colors: ['#ffffff'],
+  },
 };
 
 export default function App() {
   const [config, setConfig] = useState<CompositionConfig>(initialConfig);
   const [scale, setScale] = useState(15);
+  const [exporting, setExporting] = useState(false);
 
-  const result = useMemo(() => generateComposition(config.spiral, config.strands), [config]);
+  const result = useMemo(() => generateComposition(config), [config]);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const mesh = buildFilamentMesh(config, result);
+      const blob = await buildThreeMF(mesh, 'EasyPara filament 1.75mm');
+      downloadBlob(blob, 'easypara-filament.3mf');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="app-layout">
       <header>
         <h1>EasyPara · 耗材路径 DIY 设计器</h1>
-        <p>基于阿基米德螺线生成耗材路径，支持拼色、扭扭棒、杂点分布与同轴碰撞检测</p>
+        <p>基于阿基米德螺线生成耗材路径，支持麻绳状扭扭棒绞合拼色、内部杂点分布，并可导出 3MF 耗材模型</p>
       </header>
       <main>
         <section className="panel">
           <ControlPanel config={config} onChange={setConfig} />
         </section>
         <section className="preview">
-          <div style={{ marginBottom: 8 }}>
+          <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 16 }}>
             <label>
               预览缩放
               <input
@@ -57,24 +88,24 @@ export default function App() {
               />
               {scale}px/mm
             </label>
+            <button onClick={handleExport} disabled={exporting}>
+              {exporting ? '生成中…' : '导出 3MF (1.75mm 耗材模型)'}
+            </button>
           </div>
           <PreviewCanvas result={result} scale={scale} />
 
-          {result.collisions.length > 0 && (
+          {result.warnings.length > 0 && (
             <div className="collision-warning">
-              <strong>⚠ 检测到 {result.collisions.length} 处潜在碰撞：</strong>
+              <strong>⚠ 提示：</strong>
               <ul>
-                {result.collisions.map((c, i) => (
-                  <li key={i}>
-                    {c.strandA} 与 {c.strandB} 在路径长度 {c.atArcLength.toFixed(1)}mm 处距离仅{' '}
-                    {c.distanceMm.toFixed(2)}mm（小于耗材直径）
-                  </li>
+                {result.warnings.map((w, i) => (
+                  <li key={i}>{w.message}</li>
                 ))}
               </ul>
             </div>
           )}
-          {result.collisions.length === 0 && config.strands.length > 1 && (
-            <p className="collision-ok">✓ 当前同轴布局未检测到碰撞</p>
+          {result.warnings.length === 0 && (
+            <p className="collision-ok">✓ 当前绞合参数下纤维互不重叠</p>
           )}
         </section>
       </main>

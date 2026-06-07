@@ -28,6 +28,18 @@ function drawShape(
   ctx.fill();
 }
 
+/** Find the centerline sample nearest a given arc length (linear scan; sample counts stay small). */
+function nearestByArcLength<T extends { s: number }>(samples: T[], s: number): T {
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].s < s) lo = mid + 1;
+    else hi = mid;
+  }
+  return samples[lo];
+}
+
 export default function PreviewCanvas({ result, scale }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -45,25 +57,29 @@ export default function PreviewCanvas({ result, scale }: Props) {
     const cy = height / 2;
     const toPx = (mm: number) => mm * scale;
 
-    for (const { path, scatter } of result.strands) {
-      // draw path as connected colored segments
+    // braided fibers — drawn as connected colored segments along their helical paths
+    for (const { path, fiberRadiusMm } of result.fibers) {
       for (let i = 1; i < path.length; i++) {
         const p0 = path[i - 1];
         const p1 = path[i];
         ctx.strokeStyle = p1.color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = Math.max(toPx(fiberRadiusMm) * 1.6, 1);
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(cx + toPx(p0.x), cy + toPx(p0.y));
         ctx.lineTo(cx + toPx(p1.x), cy + toPx(p1.y));
         ctx.stroke();
       }
-
-      for (const dot of scatter) {
-        ctx.fillStyle = dot.color;
-        drawShape(ctx, dot.shape, cx + toPx(dot.x), cy + toPx(dot.y), toPx(dot.sizeMm));
-      }
     }
 
+    // internal speckles — projected from their cross-section-local position onto the centerline
+    for (const dot of result.speckles) {
+      const base = nearestByArcLength(result.centerline, dot.s);
+      const px = base.x + dot.radiusMm * Math.cos(dot.angleRad);
+      const py = base.y + dot.radiusMm * Math.sin(dot.angleRad);
+      ctx.fillStyle = dot.color;
+      drawShape(ctx, dot.shape, cx + toPx(px), cy + toPx(py), toPx(dot.sizeMm));
+    }
   }, [result, scale]);
 
   return (

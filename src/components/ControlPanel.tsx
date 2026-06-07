@@ -1,5 +1,5 @@
-import type { ColorStop, ComboMode, CompositionConfig, StrandConfig } from '../types';
-import { suggestMinRadius } from '../spiral';
+import type { ColorStop, ComboMode, CompositionConfig, FiberConfig } from '../types';
+import { fiberRadius } from '../spiral';
 
 interface Props {
   config: CompositionConfig;
@@ -8,66 +8,76 @@ interface Props {
 
 const PRESET_COLORS = ['#e63946', '#2a9d8f', '#f4a261', '#264653', '#a8dadc', '#ffffff'];
 
-function updateStrand(config: CompositionConfig, id: string, patch: Partial<StrandConfig>): CompositionConfig {
+function updateFiber(config: CompositionConfig, id: string, patch: Partial<FiberConfig>): CompositionConfig {
   return {
     ...config,
-    strands: config.strands.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    fibers: config.fibers.map((f) => (f.id === id ? { ...f, ...patch } : f)),
   };
 }
 
-function makeStrand(index: number): StrandConfig {
+function makeFiber(index: number): FiberConfig {
   return {
-    id: `strand-${Date.now()}-${index}`,
-    label: `耗材 ${index + 1}`,
+    id: `fiber-${Date.now()}-${index}`,
+    label: `颜色 ${index + 1}`,
     colorStops: [
       { color: PRESET_COLORS[index % PRESET_COLORS.length], lengthMm: 5 },
       { color: PRESET_COLORS[(index + 1) % PRESET_COLORS.length], lengthMm: 5 },
     ],
     comboMode: 'alternate',
-    twist: { enabled: false, freqPerMm: 0.05, amplitudeMm: 1 },
-    scatter: { enabled: false, density: 5, shapes: ['circle'], sizeMm: 0.6 },
   };
 }
 
 export default function ControlPanel({ config, onChange }: Props) {
-  const { spiral, strands } = config;
+  const { spiral, filament, fibers, scatter } = config;
 
   const setSpiral = (patch: Partial<typeof spiral>) =>
     onChange({ ...config, spiral: { ...spiral, ...patch } });
+  const setFilament = (patch: Partial<typeof filament>) =>
+    onChange({ ...config, filament: { ...filament, ...patch } });
+  const setTwist = (patch: Partial<typeof filament.twist>) =>
+    setFilament({ twist: { ...filament.twist, ...patch } });
+  const setScatter = (patch: Partial<typeof scatter>) =>
+    onChange({ ...config, scatter: { ...scatter, ...patch } });
 
-  const addStrand = () => {
-    if (strands.length >= 4) return;
-    onChange({ ...config, strands: [...strands, makeStrand(strands.length)] });
+  const addFiber = () => {
+    if (fibers.length >= 4) return;
+    onChange({ ...config, fibers: [...fibers, makeFiber(fibers.length)] });
+  };
+  const removeFiber = (id: string) => {
+    if (fibers.length <= 1) return;
+    onChange({ ...config, fibers: fibers.filter((f) => f.id !== id) });
   };
 
-  const removeStrand = (id: string) => {
-    if (strands.length <= 1) return;
-    onChange({ ...config, strands: strands.filter((s) => s.id !== id) });
-  };
-
-  const suggestedRadius = suggestMinRadius(strands.length, spiral.filamentDiameterMm);
+  const fRadius = fiberRadius(filament.diameterMm / 2, fibers.length);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <fieldset>
-        <legend>阿基米德螺线参数 (r = a + bθ)</legend>
+        <legend>耗材整体参数</legend>
         <label>
-          初始半径 a (mm)
+          成品直径 (mm)
           <input
             type="number"
-            step={0.1}
-            value={spiral.a}
-            onChange={(e) => setSpiral({ a: Number(e.target.value) })}
+            step={0.05}
+            min={0.5}
+            value={filament.diameterMm}
+            onChange={(e) => setFilament({ diameterMm: Number(e.target.value) })}
           />
+        </label>
+        <p style={{ fontSize: 12, opacity: 0.7 }}>
+          导出 3MF 即生成此直径的耗材实体模型（默认 1.75mm）
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>阿基米德螺线路径 (r = a + bθ)</legend>
+        <label>
+          初始半径 a (mm)
+          <input type="number" step={0.1} value={spiral.a} onChange={(e) => setSpiral({ a: Number(e.target.value) })} />
         </label>
         <label>
           扩张率 b (mm/rad)
-          <input
-            type="number"
-            step={0.01}
-            value={spiral.b}
-            onChange={(e) => setSpiral({ b: Number(e.target.value) })}
-          />
+          <input type="number" step={0.01} value={spiral.b} onChange={(e) => setSpiral({ b: Number(e.target.value) })} />
         </label>
         <label>
           总圈数
@@ -89,81 +99,170 @@ export default function ControlPanel({ config, onChange }: Props) {
             onChange={(e) => setSpiral({ layerHeightMm: Number(e.target.value) })}
           />
         </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>
+          <label>
+            <input
+              type="checkbox"
+              checked={filament.twist.enabled}
+              onChange={(e) => setTwist({ enabled: e.target.checked })}
+            />
+            扭扭棒（麻绳状多色绞合）
+          </label>
+        </legend>
         <label>
-          耗材直径 (mm)
+          扭转频率 (转/mm)
           <input
             type="number"
-            step={0.05}
-            min={0.1}
-            value={spiral.filamentDiameterMm}
-            onChange={(e) => setSpiral({ filamentDiameterMm: Number(e.target.value) })}
+            step={0.01}
+            min={0}
+            value={filament.twist.freqPerMm}
+            disabled={!filament.twist.enabled}
+            onChange={(e) => setTwist({ freqPerMm: Number(e.target.value) })}
           />
         </label>
-        {strands.length > 1 && (
-          <p style={{ fontSize: 12, opacity: 0.7 }}>
-            提示：同轴 {strands.length} 股建议初始半径 a ≥ {suggestedRadius.toFixed(2)} mm 以避免碰撞
-          </p>
-        )}
+        <p style={{ fontSize: 12, opacity: 0.7 }}>
+          {fibers.length} 根纤维绞合，单根纤维直径约 {(fRadius * 2).toFixed(2)} mm
+        </p>
       </fieldset>
 
       <div>
-        <button onClick={addStrand} disabled={strands.length >= 4}>
-          + 添加耗材股 (最多 4 色拼色)
+        <button onClick={addFiber} disabled={fibers.length >= 4}>
+          + 添加颜色 (最多 4 色绞合)
         </button>
       </div>
 
-      {strands.map((strand) => (
-        <StrandPanel
-          key={strand.id}
-          strand={strand}
-          canRemove={strands.length > 1}
-          onChange={(patch) => onChange(updateStrand(config, strand.id, patch))}
-          onRemove={() => removeStrand(strand.id)}
+      {fibers.map((fiber) => (
+        <FiberPanel
+          key={fiber.id}
+          fiber={fiber}
+          canRemove={fibers.length > 1}
+          onChange={(patch) => onChange(updateFiber(config, fiber.id, patch))}
+          onRemove={() => removeFiber(fiber.id)}
         />
       ))}
+
+      <fieldset>
+        <legend>
+          <label>
+            <input type="checkbox" checked={scatter.enabled} onChange={(e) => setScatter({ enabled: e.target.checked })} />
+            内部杂点
+          </label>
+        </legend>
+        <label>
+          密度 (个/100mm)
+          <input
+            type="number"
+            step={1}
+            min={0}
+            value={scatter.density}
+            disabled={!scatter.enabled}
+            onChange={(e) => setScatter({ density: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          大小 (mm)
+          <input
+            type="number"
+            step={0.05}
+            min={0.05}
+            value={scatter.sizeMm}
+            disabled={!scatter.enabled}
+            onChange={(e) => setScatter({ sizeMm: Number(e.target.value) })}
+          />
+        </label>
+        <div>
+          形状:
+          {(['circle', 'square', 'triangle'] as const).map((shape) => (
+            <label key={shape} style={{ display: 'inline-block', marginLeft: 8 }}>
+              <input
+                type="checkbox"
+                checked={scatter.shapes.includes(shape)}
+                disabled={!scatter.enabled}
+                onChange={(e) => {
+                  const shapes = e.target.checked
+                    ? [...scatter.shapes, shape]
+                    : scatter.shapes.filter((s) => s !== shape);
+                  setScatter({ shapes });
+                }}
+              />
+              {shape === 'circle' ? '圆' : shape === 'square' ? '方' : '三角'}
+            </label>
+          ))}
+        </div>
+        <div>
+          颜色:
+          {scatter.colors.map((c, i) => (
+            <span key={i} style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 8 }}>
+              <input
+                type="color"
+                value={c}
+                disabled={!scatter.enabled}
+                onChange={(e) => {
+                  const colors = scatter.colors.map((x, idx) => (idx === i ? e.target.value : x));
+                  setScatter({ colors });
+                }}
+              />
+              {scatter.colors.length > 1 && (
+                <button
+                  disabled={!scatter.enabled}
+                  onClick={() => setScatter({ colors: scatter.colors.filter((_, idx) => idx !== i) })}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+          <button
+            disabled={!scatter.enabled || scatter.colors.length >= 6}
+            onClick={() => setScatter({ colors: [...scatter.colors, PRESET_COLORS[scatter.colors.length % PRESET_COLORS.length]] })}
+            style={{ marginLeft: 8 }}
+          >
+            + 颜色
+          </button>
+        </div>
+      </fieldset>
     </div>
   );
 }
 
-function StrandPanel({
-  strand,
+function FiberPanel({
+  fiber,
   canRemove,
   onChange,
   onRemove,
 }: {
-  strand: StrandConfig;
+  fiber: FiberConfig;
   canRemove: boolean;
-  onChange: (patch: Partial<StrandConfig>) => void;
+  onChange: (patch: Partial<FiberConfig>) => void;
   onRemove: () => void;
 }) {
   const setColorStop = (idx: number, patch: Partial<ColorStop>) => {
-    const colorStops = strand.colorStops.map((c, i) => (i === idx ? { ...c, ...patch } : c));
+    const colorStops = fiber.colorStops.map((c, i) => (i === idx ? { ...c, ...patch } : c));
     onChange({ colorStops });
   };
 
   const addColorStop = () => {
-    if (strand.colorStops.length >= 4) return;
+    if (fiber.colorStops.length >= 4) return;
     onChange({
       colorStops: [
-        ...strand.colorStops,
-        { color: PRESET_COLORS[strand.colorStops.length % PRESET_COLORS.length], lengthMm: 5 },
+        ...fiber.colorStops,
+        { color: PRESET_COLORS[fiber.colorStops.length % PRESET_COLORS.length], lengthMm: 5 },
       ],
     });
   };
 
   const removeColorStop = (idx: number) => {
-    if (strand.colorStops.length <= 2) return;
-    onChange({ colorStops: strand.colorStops.filter((_, i) => i !== idx) });
+    if (fiber.colorStops.length <= 2) return;
+    onChange({ colorStops: fiber.colorStops.filter((_, i) => i !== idx) });
   };
 
   return (
     <fieldset>
       <legend>
-        <input
-          value={strand.label}
-          onChange={(e) => onChange({ label: e.target.value })}
-          style={{ width: 100 }}
-        />
+        <input value={fiber.label} onChange={(e) => onChange({ label: e.target.value })} style={{ width: 100 }} />
         {canRemove && (
           <button onClick={onRemove} style={{ marginLeft: 8 }}>
             移除
@@ -172,14 +271,10 @@ function StrandPanel({
       </legend>
 
       <div>
-        <strong>拼色 ({strand.colorStops.length} 色)</strong>
-        {strand.colorStops.map((stop, idx) => (
+        <strong>沿长度拼色 ({fiber.colorStops.length} 段)</strong>
+        {fiber.colorStops.map((stop, idx) => (
           <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
-            <input
-              type="color"
-              value={stop.color}
-              onChange={(e) => setColorStop(idx, { color: e.target.value })}
-            />
+            <input type="color" value={stop.color} onChange={(e) => setColorStop(idx, { color: e.target.value })} />
             <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
               段长(mm，按 0.1mm 层高换层)
               <input
@@ -191,126 +286,22 @@ function StrandPanel({
                 style={{ width: 70 }}
               />
             </label>
-            {strand.colorStops.length > 2 && (
-              <button onClick={() => removeColorStop(idx)}>×</button>
-            )}
+            {fiber.colorStops.length > 2 && <button onClick={() => removeColorStop(idx)}>×</button>}
           </div>
         ))}
-        <button onClick={addColorStop} disabled={strand.colorStops.length >= 4}>
-          + 添加颜色
+        <button onClick={addColorStop} disabled={fiber.colorStops.length >= 4}>
+          + 添加段
         </button>
       </div>
 
       <label style={{ display: 'block', marginTop: 8 }}>
-        拼色组合方式
-        <select
-          value={strand.comboMode}
-          onChange={(e) => onChange({ comboMode: e.target.value as ComboMode })}
-        >
+        换色方式
+        <select value={fiber.comboMode} onChange={(e) => onChange({ comboMode: e.target.value as ComboMode })}>
           <option value="alternate">交替换层 (硬边界)</option>
           <option value="blocks">分段块状</option>
           <option value="gradient">渐变过渡</option>
         </select>
       </label>
-
-      <fieldset style={{ marginTop: 8 }}>
-        <legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={strand.twist.enabled}
-              onChange={(e) => onChange({ twist: { ...strand.twist, enabled: e.target.checked } })}
-            />
-            扭扭棒效果
-          </label>
-        </legend>
-        <label>
-          扭转频率 (转/mm)
-          <input
-            type="number"
-            step={0.01}
-            min={0}
-            value={strand.twist.freqPerMm}
-            disabled={!strand.twist.enabled}
-            onChange={(e) =>
-              onChange({ twist: { ...strand.twist, freqPerMm: Number(e.target.value) } })
-            }
-          />
-        </label>
-        <label>
-          扭转幅度 (mm)
-          <input
-            type="number"
-            step={0.1}
-            min={0}
-            value={strand.twist.amplitudeMm}
-            disabled={!strand.twist.enabled}
-            onChange={(e) =>
-              onChange({ twist: { ...strand.twist, amplitudeMm: Number(e.target.value) } })
-            }
-          />
-        </label>
-      </fieldset>
-
-      <fieldset style={{ marginTop: 8 }}>
-        <legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={strand.scatter.enabled}
-              onChange={(e) =>
-                onChange({ scatter: { ...strand.scatter, enabled: e.target.checked } })
-              }
-            />
-            杂点分布
-          </label>
-        </legend>
-        <label>
-          密度 (个/100mm)
-          <input
-            type="number"
-            step={1}
-            min={0}
-            value={strand.scatter.density}
-            disabled={!strand.scatter.enabled}
-            onChange={(e) =>
-              onChange({ scatter: { ...strand.scatter, density: Number(e.target.value) } })
-            }
-          />
-        </label>
-        <label>
-          大小 (mm)
-          <input
-            type="number"
-            step={0.1}
-            min={0.1}
-            value={strand.scatter.sizeMm}
-            disabled={!strand.scatter.enabled}
-            onChange={(e) =>
-              onChange({ scatter: { ...strand.scatter, sizeMm: Number(e.target.value) } })
-            }
-          />
-        </label>
-        <div>
-          形状:
-          {(['circle', 'square', 'triangle'] as const).map((shape) => (
-            <label key={shape} style={{ marginLeft: 8 }}>
-              <input
-                type="checkbox"
-                checked={strand.scatter.shapes.includes(shape)}
-                disabled={!strand.scatter.enabled}
-                onChange={(e) => {
-                  const shapes = e.target.checked
-                    ? [...strand.scatter.shapes, shape]
-                    : strand.scatter.shapes.filter((s) => s !== shape);
-                  onChange({ scatter: { ...strand.scatter, shapes } });
-                }}
-              />
-              {shape === 'circle' ? '圆' : shape === 'square' ? '方' : '三角'}
-            </label>
-          ))}
-        </div>
-      </fieldset>
     </fieldset>
   );
 }
